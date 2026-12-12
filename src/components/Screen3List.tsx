@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import type { Receipt, ProductItem, ProductCategory } from '../types';
 import { CATEGORY_LABELS, CATEGORY_TAX_RATES, CATEGORY_ORDER, CURRENCY_INFO, generateFolderName, parseFolderName, cleanStoreName, isNonShoppingCategory, getItemCategoryDisplayLabel } from '../types';
 import { calculateDuty } from '../utils/dutyCalculator';
+import { calculateAutoTaxLocal } from '../utils/taxRateHelper';
 import { recognizeReceipt, compressReceiptThumbnail } from '../utils/ocrService';
 import * as XLSX from 'xlsx';
 import { FolderSelect } from './FolderSelect';
@@ -409,6 +410,58 @@ export const Screen3List: React.FC = () => {
   const [editPerfumeMl, setEditPerfumeMl] = useState<number>(50);
   const [isEditCatDropdownOpen, setIsEditCatDropdownOpen] = useState(false);
   const [isEditCurrDropdownOpen, setIsEditCurrDropdownOpen] = useState(false);
+  const editInitializedItemKeyRef = useRef<string | null>(null);
+
+  // 영수증의 국가·도시 힌트 문자열 조회 (자동 세금 계산용)
+  const getReceiptCountryCityHint = (receiptId: string | null): string => {
+    const target = receiptId ? receipts.find((r) => r.id === receiptId) : undefined;
+    const parsed = parseFolderName(target?.folderName || selectedFolder || '');
+    const c = (target?.country || parsed.country || '').trim();
+    const t = (target?.city || parsed.city || '').trim();
+    return `${c} ${t}`.trim();
+  };
+
+  // [품목 추가] 쇼핑 품목 결제액/통화/분류/품목명 변경 시 국가·도시별 세금 자동 계산 (수기등록과 동일 기준)
+  useEffect(() => {
+    if (!targetReceiptForAdd) return;
+    if (isNonShoppingCategory(newItemCategory)) {
+      setNewItemTax('');
+      return;
+    }
+    const price = parseNumericFromFormatted(newItemPrice);
+    if (price > 0) {
+      const hint = getReceiptCountryCityHint(targetReceiptForAdd);
+      const autoTax = calculateAutoTaxLocal(price, hint, newItemCurrency, newItemName);
+      setNewItemTax(autoTax > 0 ? formatNumericInputWithCommas(String(autoTax)) : '');
+    } else {
+      setNewItemTax('');
+    }
+  }, [targetReceiptForAdd, newItemPrice, newItemCurrency, newItemCategory, newItemName]);
+
+  // [품목 수정] 최초 열기 시 기존 저장 세금은 유지하고, 이후 결제액/통화/분류/품목명 변경 시 쇼핑 품목 세금 자동 재계산
+  useEffect(() => {
+    if (!editingItemData) {
+      editInitializedItemKeyRef.current = null;
+      return;
+    }
+    const currentKey = `${editingItemData.receiptId}:${editingItemData.item.id}`;
+    if (editInitializedItemKeyRef.current !== currentKey) {
+      editInitializedItemKeyRef.current = currentKey;
+      return;
+    }
+    if (isNonShoppingCategory(editCategory)) {
+      setEditTaxLocal('');
+      return;
+    }
+    const price = parseNumericFromFormatted(editPriceLocal);
+    if (price > 0) {
+      const hint = getReceiptCountryCityHint(editingItemData.receiptId);
+      const autoTax = calculateAutoTaxLocal(price, hint, editCurrency, editName);
+      setEditTaxLocal(autoTax > 0 ? formatNumericInputWithCommas(String(autoTax)) : '');
+    } else {
+      setEditTaxLocal('');
+    }
+  }, [editingItemData, editPriceLocal, editCurrency, editCategory, editName]);
 
   useScrollLock(
     !!selectedReceipt ||

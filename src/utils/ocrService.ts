@@ -1,5 +1,5 @@
 import type { ProductItem, ProductCategory } from '../types';
-import { CURRENCY_INFO } from '../types';
+import { CURRENCY_INFO, isNonShoppingCategory } from '../types';
 import { calculateAutoTaxLocal } from './taxRateHelper';
 import { getCurrencyForCountry } from './countryCityData';
 
@@ -345,6 +345,8 @@ function validateAndConvertGeminiReceipt(rawJson: any, countryHint?: string): Pa
 
     const category = resolveCategory(it.category, itemName);
     const priceUSD = parseFloat((itemPrice / rateToUSD).toFixed(2));
+    // 비쇼핑 5종(식비·교통비·숙박비·액티비티·기타)은 수기등록 기준과 동일하게 세금 제외(0원 처리)
+    const normalizedItemTax = isNonShoppingCategory(category) ? 0 : itemTax;
 
     const productItem: ProductItem = {
       id: `item-${Date.now()}-${index}-${Math.random().toString(36).substring(2, 6)}`,
@@ -354,7 +356,7 @@ function validateAndConvertGeminiReceipt(rawJson: any, countryHint?: string): Pa
       currency,
       priceUSD: priceUSD > 0 ? priceUSD : 0.01,
       quantity: itemQty,
-      taxLocal: itemTax,
+      taxLocal: normalizedItemTax,
     };
 
     if (category === 'liquor') {
@@ -372,20 +374,24 @@ function validateAndConvertGeminiReceipt(rawJson: any, countryHint?: string): Pa
     throw new Error('NOT_RECEIPT_IMAGE');
   }
 
-  // 영수증에 품목별 세금이 없고 합산 세액만 있거나 세금이 미기입된 경우, 국가별 세율 기준으로 품목별 세금을 자동 산출
-  const hasAnyItemTax = items.some((it) => (Number(it.taxLocal) || 0) > 0);
-  if (!hasAnyItemTax) {
-    items.forEach((it) => {
+  // 영수증에 쇼핑 품목별 세금이 없고 합산 세액만 있거나 세금이 미기입된 경우, 국가별 세율 기준으로 쇼핑 품목별 세금을 자동 산출
+  // 비쇼핑 5종은 수기등록 기준과 동일하게 항상 세금 0 유지
+  const shoppingItems = items.filter((it) => !isNonShoppingCategory(it.category));
+  const hasAnyShoppingItemTax = shoppingItems.some((it) => (Number(it.taxLocal) || 0) > 0);
+  if (!hasAnyShoppingItemTax) {
+    shoppingItems.forEach((it) => {
       if (it.priceLocal > 0) {
         it.taxLocal = calculateAutoTaxLocal(it.priceLocal, countryHint, it.currency || currency, it.name);
       }
     });
   }
 
-  // 최종 영수증 합산 세액도 품목별 세금 합계와 정합성 유지
+  // 최종 영수증 합산 세액도 품목별 세금 합계와 정합성 유지 (비쇼핑 전용 영수증은 0)
   const computedItemsTaxSum = items.reduce((sum, it) => sum + (Number(it.taxLocal) || 0), 0);
   const finalTotalTax =
-    computedItemsTaxSum > 0
+    shoppingItems.length === 0
+      ? 0
+      : computedItemsTaxSum > 0
       ? Math.round(computedItemsTaxSum * 100) / 100
       : totalTax;
 

@@ -30,6 +30,18 @@ export const Screen4Report: React.FC = () => {
   const [showDetailModal, setShowDetailModal] = useState(false);
   useScrollLock(showDetailModal);
 
+  // 공유 링크(?view=report) 파라미터 파싱 (공유된 메시지를 통해 들어왔을 때 리포트 카드 렌더링 지원)
+  const sharedParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const isSharedView = sharedParams?.get('view') === 'report' && sharedParams?.has('gen');
+
+  // 2회 이상 적발(60% 가산세) 전환 옵션 상태 (기본값: 미체크 = 40% 가산세)
+  const [isRepeatOffense, setIsRepeatOffense] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('repeat') === '1';
+    }
+    return false;
+  });
+
   // 면세 리포트 조회 시점 실시간 API 환율 상태 (조회 실패/지연 시 기존 exchangeRates 폴백)
   const [liveRates, setLiveRates] = useState<Partial<Record<string, number>>>(() => ({
     USD: 1,
@@ -94,10 +106,6 @@ export const Screen4Report: React.FC = () => {
       maximumFractionDigits: 2,
     });
   };
-
-  // 공유 링크(?view=report) 파라미터 파싱 (공유된 메시지를 통해 들어왔을 때 리포트 카드 렌더링 지원)
-  const sharedParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const isSharedView = sharedParams?.get('view') === 'report' && sharedParams?.has('gen');
 
   // Calculate duty based strictly on selectedFolder (조회 시점 실시간 환율 반영)
   const allFilteredItems = filteredReceipts.flatMap(r => r.items);
@@ -182,6 +190,18 @@ export const Screen4Report: React.FC = () => {
   const rawPercent = Math.round((duty.totalGeneralUSD / duty.dutyFreeLimitUSD) * 100);
   const percentUsed = Math.min(100, rawPercent);
 
+  // 가산세율(40% / 60%) 동적 산출 및 절약 금액 연동 (반올림 오차·NaN·음수 방지)
+  const penaltyRate = isRepeatOffense ? 0.6 : 0.4;
+  const penaltyRatePercent = isRepeatOffense ? 60 : 40;
+  const safeKrwRate = Number.isFinite(krwRate) && krwRate > 0 ? krwRate : 1380;
+  const safeBaseTaxKRW = Number.isFinite(duty.baseTaxKRW) && duty.baseTaxKRW > 0 ? Math.round(duty.baseTaxKRW) : 0;
+  const safeVoluntaryTaxKRW =
+    Number.isFinite(duty.voluntaryTaxKRW) && duty.voluntaryTaxKRW > 0 ? Math.round(duty.voluntaryTaxKRW) : 0;
+  const appliedPenaltySurchargeKRW = Math.round(safeBaseTaxKRW * penaltyRate);
+  const appliedUnreportedTaxKRW = safeBaseTaxKRW + appliedPenaltySurchargeKRW;
+  const appliedUnreportedTaxUSD = parseFloat((appliedUnreportedTaxKRW / safeKrwRate).toFixed(2));
+  const appliedSavedByVoluntaryKRW = Math.max(0, appliedUnreportedTaxKRW - safeVoluntaryTaxKRW);
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -205,9 +225,10 @@ export const Screen4Report: React.FC = () => {
       vol: String(duty.voluntaryTaxUSD),
       volKrw: String(duty.voluntaryTaxKRW),
       capped: duty.isDiscountCapped ? '1' : '0',
-      unrep: String(duty.unreportedPenaltyTaxUSD),
-      unrepKrw: String(duty.unreportedPenaltyTaxKRW),
-      surKrw: String(duty.penaltySurchargeKRW),
+      unrep: String(appliedUnreportedTaxUSD),
+      unrepKrw: String(appliedUnreportedTaxKRW),
+      surKrw: String(appliedPenaltySurchargeKRW),
+      repeat: isRepeatOffense ? '1' : '0',
       liqB: String(duty.liquor.totalBottles),
       liqMl: String(duty.liquor.totalMl),
       liqU: String(duty.liquor.totalUSD),
@@ -224,11 +245,12 @@ export const Screen4Report: React.FC = () => {
     const remainOrOverText = duty.isOverLimit
       ? `초과 금액: $${formatUSD(duty.generalTaxableUSD)}`
       : `잔여 한도: $${formatUSD(Math.max(0, 800 - duty.totalGeneralUSD))}`;
-    const savedKRW = duty.savedByVoluntaryKRW.toLocaleString();
+    const savedKRW = appliedSavedByVoluntaryKRW.toLocaleString();
 
-    const breakdownLines = duty.categoryDetails.map((d) =>
-      `  - ${d.basisText}: 과세대상 ${d.taxableAmountKRW.toLocaleString()}원 / 기본세액 ${d.baseTaxKRW.toLocaleString()}원 (감면 -${d.voluntaryDiscountKRW.toLocaleString()}원 / 미신고가산 +${d.unreportedSurchargeKRW.toLocaleString()}원)`
-    );
+    const breakdownLines = duty.categoryDetails.map((d) => {
+      const itemSurchargeKRW = Math.round((Number(d.baseTaxKRW) || 0) * penaltyRate);
+      return `  - ${d.basisText}: 과세대상 ${d.taxableAmountKRW.toLocaleString()}원 / 기본세액 ${d.baseTaxKRW.toLocaleString()}원 (감면 -${d.voluntaryDiscountKRW.toLocaleString()}원 / 미신고가산 ${penaltyRatePercent}% +${itemSurchargeKRW.toLocaleString()}원)`;
+    });
 
     // 공유 대상의 채팅방에 면세리포트 페이지 내용이 깔끔하게 붙여넣기/렌더링되도록 정비된 포맷
     const formattedReportMessage = [
@@ -248,7 +270,7 @@ export const Screen4Report: React.FC = () => {
       `• 기본 산출세액 합계: $${formatUSD(duty.baseTaxUSD)} (${duty.baseTaxKRW.toLocaleString()}원)`,
       ...(breakdownLines.length > 0 ? [`• 항목별 과세 내역:`, ...breakdownLines] : []),
       `• 자진 신고 시(관세 30% 감면): $${formatUSD(duty.voluntaryTaxUSD)} (${duty.voluntaryTaxKRW.toLocaleString()}원, 감면 -${duty.voluntaryDiscountKRW.toLocaleString()}원)`,
-      `• 미신고 적발 시(40% 가산세 포함): $${formatUSD(duty.unreportedPenaltyTaxUSD)} (${duty.unreportedPenaltyTaxKRW.toLocaleString()}원, 가산세 +${duty.penaltySurchargeKRW.toLocaleString()}원)`,
+      `• 미신고 적발 시(${penaltyRatePercent}% 가산세 포함${isRepeatOffense ? ', 2년 이내 중복 적발' : ''}): $${formatUSD(appliedUnreportedTaxUSD)} (${appliedUnreportedTaxKRW.toLocaleString()}원, 가산세 +${appliedPenaltySurchargeKRW.toLocaleString()}원)`,
       `• 자진 신고 절약 금액: +${savedKRW}원 절약!`,
       `━━━━━━━━━━━━━━━━━━`,
       `🔗 면세 리포트 상세 카드 보기:`,
@@ -465,7 +487,7 @@ export const Screen4Report: React.FC = () => {
               </button>
             </div>
 
-            {/* 과세대상 좌측 배치 (우측 한도초과 표시 완전 삭제) */}
+            {/* 과세대상 좌측 배치 + 우측 2회 이상 적발(60% 가산세) 체크박스 */}
             <div className="flex items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-gray-100 dark:border-gray-700/60">
               <div className="text-left min-w-0">
                 <span className={`text-xs sm:text-sm px-2.5 py-1 rounded-xl font-extrabold inline-flex items-center gap-1 shadow-xs whitespace-nowrap max-w-full truncate ${
@@ -476,53 +498,66 @@ export const Screen4Report: React.FC = () => {
                   과세대상: ${formatUSD(duty.taxableUSD)} ({duty.taxableKRW.toLocaleString()}원)
                 </span>
               </div>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold text-rose-700 dark:text-rose-300 cursor-pointer select-none shrink-0 whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={isRepeatOffense}
+                  onChange={(e) => setIsRepeatOffense(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-rose-600 cursor-pointer"
+                />
+                <span>2회 이상 적발</span>
+              </label>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
             {/* Box A: 자진 신고 시 (관세 30% 감면) */}
-            <div className="px-2 py-2.5 sm:p-3 rounded-2xl bg-gradient-to-b from-blue-50/80 to-indigo-50/40 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-200/80 dark:border-blue-800 space-y-1.5 min-w-0">
-              <div className="flex items-center gap-1 text-blue-700 dark:text-blue-300">
-                <CheckCircle className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0" />
-                <span className="text-xs sm:text-sm font-extrabold truncate">자진 신고 시</span>
-              </div>
-              <div className="text-[11px] sm:text-xs font-bold text-blue-600/90 dark:text-blue-400 leading-snug">
-                <span className="block">관세 30% 감면</span>
-                <span className="block">(20만원 한도)</span>
-              </div>
-              <div>
-                <p className="text-lg sm:text-xl font-black text-blue-700 dark:text-blue-300 truncate">
-                  {duty.voluntaryTaxKRW.toLocaleString()}원
-                </p>
-                <p className="text-xs sm:text-sm font-bold text-blue-900 dark:text-blue-200 truncate">
-                  ≈ ${formatUSD(duty.voluntaryTaxUSD)}
-                </p>
+            <div className="px-2 py-2.5 sm:p-3 rounded-2xl bg-gradient-to-b from-blue-50/80 to-indigo-50/40 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-200/80 dark:border-blue-800 flex flex-col justify-between gap-1.5 min-w-0">
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center gap-1 text-blue-700 dark:text-blue-300">
+                  <CheckCircle className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+                  <span className="text-xs sm:text-sm font-extrabold truncate">자진 신고 시</span>
+                </div>
+                <div className="text-[11px] sm:text-xs font-bold text-blue-600/90 dark:text-blue-400 leading-snug">
+                  <span className="block">관세 30% 감면</span>
+                  <span className="block">(20만원 한도)</span>
+                </div>
+                <div>
+                  <p className="text-lg sm:text-xl font-black text-blue-700 dark:text-blue-300 truncate">
+                    {safeVoluntaryTaxKRW.toLocaleString()}원
+                  </p>
+                </div>
               </div>
               <div className="text-xs sm:text-[13px] font-bold text-blue-600 dark:text-blue-400 pt-1 border-t border-blue-200/50 dark:border-blue-900/50 whitespace-nowrap tracking-tighter">
                 {`감면액 -${duty.voluntaryDiscountKRW.toLocaleString()}원 반영`}
               </div>
             </div>
 
-            {/* Box B: 미신고 적발 시 (40% 가산세) */}
-            <div className="px-2 py-2.5 sm:p-3 rounded-2xl bg-gradient-to-b from-rose-50/80 to-red-50/40 dark:from-rose-950/40 dark:to-red-950/20 border border-rose-200/80 dark:border-rose-900 space-y-1.5 min-w-0">
-              <div className="flex items-center gap-1 text-rose-700 dark:text-rose-300">
-                <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                <span className="text-xs sm:text-sm font-extrabold truncate">미신고 적발 시</span>
-              </div>
-              <div className="text-[11px] sm:text-xs font-bold text-rose-600/90 dark:text-rose-400 leading-snug">
-                <span className="block">40% 가산세(추징금) 부과</span>
-                <span className="block">(2년 이내 중복 적발 시 60%)</span>
-              </div>
-              <div>
-                <p className="text-lg sm:text-xl font-black text-rose-700 dark:text-rose-300 truncate">
-                  {duty.unreportedPenaltyTaxKRW.toLocaleString()}원
-                </p>
-                <p className="text-xs sm:text-sm font-bold text-rose-900 dark:text-rose-200 truncate">
-                  ≈ ${formatUSD(duty.unreportedPenaltyTaxUSD)}
-                </p>
+            {/* Box B: 미신고 적발 시 (40% / 2회 이상 적발 60% 가산세) */}
+            <div className="px-2 py-2.5 sm:p-3 rounded-2xl bg-gradient-to-b from-rose-50/80 to-red-50/40 dark:from-rose-950/40 dark:to-red-950/20 border border-rose-200/80 dark:border-rose-900 flex flex-col justify-between gap-1.5 min-w-0">
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center gap-1 text-rose-700 dark:text-rose-300">
+                  <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+                  <span className="text-xs sm:text-sm font-extrabold truncate">미신고 적발 시</span>
+                </div>
+                <div className="text-[11px] sm:text-xs font-bold text-rose-600/90 dark:text-rose-400 leading-snug">
+                  <span className="block">{penaltyRatePercent}% 가산세(추징금) 부과</span>
+                  <span
+                    className={isRepeatOffense ? 'block font-black' : 'block font-black invisible'}
+                    aria-hidden={!isRepeatOffense}
+                  >
+                    (2년 이내 중복 적발)
+                  </span>
+                </div>
+                <div>
+                  <p className="text-lg sm:text-xl font-black text-rose-700 dark:text-rose-300 truncate">
+                    {appliedUnreportedTaxKRW.toLocaleString()}원
+                  </p>
+                </div>
               </div>
               <div className="text-xs sm:text-[13px] font-bold text-rose-600 dark:text-rose-400 pt-1 border-t border-rose-200/50 dark:border-rose-900/50 whitespace-nowrap tracking-tighter">
-                가산세 +{duty.penaltySurchargeKRW.toLocaleString()}원 포함
+                가산세 +{appliedPenaltySurchargeKRW.toLocaleString()}원 포함
               </div>
             </div>
           </div>
@@ -540,7 +575,7 @@ export const Screen4Report: React.FC = () => {
             <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-baseline gap-0.5 whitespace-nowrap">
               <span className="text-base sm:text-lg font-black leading-none">+</span>
               <span className="text-[21px] sm:text-2xl font-black leading-none tracking-tight">
-                {duty.savedByVoluntaryKRW.toLocaleString()}
+                {appliedSavedByVoluntaryKRW.toLocaleString()}
               </span>
               <span className="text-xs sm:text-sm font-extrabold">원 절약!</span>
             </span>
@@ -693,8 +728,8 @@ export const Screen4Report: React.FC = () => {
                           <span className="font-bold text-right">-{detail.voluntaryDiscountKRW.toLocaleString()}원</span>
                         </div>
                         <div className="flex justify-between items-center gap-2 text-[11px] text-rose-500">
-                          <span className="shrink-0">미신고 가산세 <span className="inline-block">(40%)</span></span>
-                          <span className="font-bold text-right">+{detail.unreportedSurchargeKRW.toLocaleString()}원</span>
+                          <span className="shrink-0">미신고 가산세 <span className="inline-block">({penaltyRatePercent}%)</span></span>
+                          <span className="font-bold text-right">+{Math.round((Number(detail.baseTaxKRW) || 0) * penaltyRate).toLocaleString()}원</span>
                         </div>
                       </div>
                     );
@@ -727,14 +762,14 @@ export const Screen4Report: React.FC = () => {
                 </span>
               </div>
               <div className="flex justify-between items-center gap-2 text-rose-600 dark:text-rose-400 pt-1 border-t border-blue-200/60 dark:border-blue-800/60">
-                <span className="shrink-0">미신고 가산세 <span className="inline-block">(산출세액의 40%)</span></span>
-                <span className="font-bold text-right">+{duty.penaltySurchargeKRW.toLocaleString()}원</span>
+                <span className="shrink-0">미신고 가산세 <span className="inline-block">(산출세액의 {penaltyRatePercent}%)</span></span>
+                <span className="font-bold text-right">+{appliedPenaltySurchargeKRW.toLocaleString()}원</span>
               </div>
               <div className="flex justify-between items-center gap-2 text-rose-700 dark:text-rose-300 font-extrabold">
                 <span className="shrink-0">미신고 적발 시 최종 추징금</span>
                 <span className="text-right">
-                  <span className="inline-block">{duty.unreportedPenaltyTaxKRW.toLocaleString()}원</span>{' '}
-                  <span className="inline-block">(${formatUSD(duty.unreportedPenaltyTaxUSD)})</span>
+                  <span className="inline-block">{appliedUnreportedTaxKRW.toLocaleString()}원</span>{' '}
+                  <span className="inline-block">(${formatUSD(appliedUnreportedTaxUSD)})</span>
                 </span>
               </div>
               <div className="flex justify-between items-center gap-2 text-emerald-600 dark:text-emerald-400 font-black pt-1.5 mt-0.5 border-t border-blue-200/60 dark:border-blue-800/60 text-xs sm:text-[13.5px]">
@@ -742,7 +777,7 @@ export const Screen4Report: React.FC = () => {
                 <span className="text-right flex items-baseline gap-0.5 whitespace-nowrap">
                   <span className="text-sm font-black">+</span>
                   <span className="text-[17px] sm:text-[19px] font-black leading-none tracking-tight">
-                    {duty.savedByVoluntaryKRW.toLocaleString()}
+                    {appliedSavedByVoluntaryKRW.toLocaleString()}
                   </span>
                   <span className="text-xs sm:text-[13px] font-extrabold">원 절약</span>
                 </span>

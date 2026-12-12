@@ -369,13 +369,13 @@ export const Screen0Register: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col items-center justify-between min-h-[90vh] p-6 text-center">
+    <div className="flex flex-col items-center justify-between min-h-[90vh] px-6 pb-6 pt-2 text-center">
       {/* Top Banner / Logo */}
-      <div className="w-full flex flex-col items-center pt-6">
+      <div className="w-full flex flex-col items-center pt-0">
         <img
           src="/logo-travel-tax.png"
           alt="여행비서 로고"
-          className="w-20 h-20 object-contain mb-3 logo-plane-float"
+          className="w-40 h-40 object-contain mb-3 logo-plane-float"
         />
         <h1 className="text-3xl font-black tracking-tight bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-600 dark:from-blue-400 dark:via-indigo-300 dark:to-violet-300 bg-clip-text text-transparent">
           여행비서
@@ -389,14 +389,11 @@ export const Screen0Register: React.FC = () => {
 
         {/* Feature Highlights Pills */}
         <div className="flex flex-wrap gap-2 justify-center mt-5">
-          <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300">
-            1인 $800 면세 계산
-          </span>
-          <span className="px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
-            별도 한도(주류/담배/향수)
-          </span>
           <span className="px-3 py-1 rounded-full text-xs font-medium bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-300">
             AI 영수증 OCR
+          </span>
+          <span className="px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300">
+            국가별 면세/세금 계산
           </span>
         </div>
       </div>

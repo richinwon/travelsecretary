@@ -63,7 +63,7 @@ export const MainApp: React.FC = () => {
                 setCurrentScreen(1);
               }
             }}
-            className="flex items-center gap-1 group focus:outline-none"
+            className="flex items-center gap-1 group focus:outline-none -translate-y-[3px]"
           >
             <img
               src="/logo-travel-tax.png"

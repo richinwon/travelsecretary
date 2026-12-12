@@ -1,0 +1,8 @@
+{
+  "appId": "com.yeowon.dutyfreeassistant",
+  "appName": "여행비서",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
