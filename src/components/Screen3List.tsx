@@ -1218,7 +1218,15 @@ export const Screen3List: React.FC = () => {
       {/* Top Header - 모든 서브 화면 1px 오차 없이 통일 */}
       <div className="relative flex items-center justify-center min-h-[32px] px-16">
         <h2 className="text-[17px] sm:text-[18px] font-extrabold tracking-tight text-gray-900 dark:text-white flex items-center justify-center gap-1.5 whitespace-nowrap">
-          <FileText className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <FileText
+            className={`w-4.5 h-4.5 shrink-0 transition-colors duration-200 ${
+              activeTab === 'byConsumption'
+                ? 'text-[#724bb7] dark:text-[#b79cf0]'
+                : activeTab === 'byDate'
+                ? 'text-blue-600 dark:text-blue-400'
+                : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          />
           <span>구매목록 확인 / 수정</span>
         </h2>
         <button
