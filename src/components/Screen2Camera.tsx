@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useApp } from '../context/AppContext';
 import type { Receipt } from '../types';
 import { generateFolderName } from '../types';
@@ -251,8 +252,10 @@ export const Screen2Camera: React.FC = () => {
           throw new Error('NOT_RECEIPT_IMAGE');
         }
 
-        // 로컬스토리지 및 DB 용량 초과로 인한 빈화면 크래시 방지를 위해 경량 썸네일로 압축
-        const compactThumbnail = await compressReceiptThumbnail(imgSrc);
+        // 영수증 이미지는 네이티브 앱 로컬에서만 보관 (웹에서는 저장/제공하지 않음)
+        const compactThumbnail = Capacitor.isNativePlatform()
+          ? await compressReceiptThumbnail(imgSrc)
+          : undefined;
 
         const newReceipt: Receipt = {
           id: 'receipt-' + Date.now() + '-' + idx + '-' + Math.random().toString(36).substring(2, 7),

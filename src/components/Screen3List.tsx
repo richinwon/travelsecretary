@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useApp } from '../context/AppContext';
 import type { Receipt, ProductItem, ProductCategory } from '../types';
 import { CATEGORY_LABELS, CATEGORY_TAX_RATES, CATEGORY_ORDER, CURRENCY_INFO, generateFolderName, parseFolderName, cleanStoreName, isNonShoppingCategory, getItemCategoryDisplayLabel } from '../types';
@@ -206,6 +207,7 @@ export const Screen3List: React.FC = () => {
     tripCity
   } = useApp();
 
+  const isNativeApp = Capacitor.isNativePlatform();
   const [activeTab, setActiveTab] = useState<'individual' | 'byConsumption' | 'byDate'>('individual');
   
   // Modal for receipt image
@@ -303,7 +305,7 @@ export const Screen3List: React.FC = () => {
             throw new Error('NOT_RECEIPT_IMAGE');
           }
 
-          const compactThumbnail = await compressReceiptThumbnail(imgSrc);
+          const compactThumbnail = isNativeApp ? await compressReceiptThumbnail(imgSrc) : undefined;
           const parsedFolder = parseFolderName(selectedFolder);
           const targetCountry = tripCountry || parsedFolder.country || '일본';
           const targetCity = tripCity || parsedFolder.city || '도쿄';
@@ -1615,12 +1617,12 @@ export const Screen3List: React.FC = () => {
                                           {isAiExtracted ? (
                                             <div
                                               onClick={(e) => {
-                                                if (receipt.imageUrl) {
+                                                if (isNativeApp && receipt.imageUrl) {
                                                   e.stopPropagation();
                                                   setSelectedReceipt(receipt);
                                                 }
                                               }}
-                                              title={receipt.imageUrl ? 'AI 추출 영수증 (클릭 시 원본 이미지)' : 'AI 추출 영수증'}
+                                              title={isNativeApp && receipt.imageUrl ? 'AI 추출 영수증 (클릭 시 원본 이미지)' : 'AI 추출 영수증'}
                                               className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-800/60 flex items-center justify-center shrink-0 font-black text-[10px]"
                                             >
                                               AI
@@ -1943,12 +1945,12 @@ export const Screen3List: React.FC = () => {
                                             {bucket.isAiExtracted ? (
                                               <div
                                                 onClick={(e) => {
-                                                  if (bucket.receipt?.imageUrl) {
+                                                  if (isNativeApp && bucket.receipt?.imageUrl) {
                                                     e.stopPropagation();
                                                     setSelectedReceipt(bucket.receipt);
                                                   }
                                                 }}
-                                                title={bucket.receipt?.imageUrl ? 'AI 추출 영수증 (클릭 시 원본 이미지)' : 'AI 추출 영수증'}
+                                                title={isNativeApp && bucket.receipt?.imageUrl ? 'AI 추출 영수증 (클릭 시 원본 이미지)' : 'AI 추출 영수증'}
                                                 className="w-7 h-7 rounded-lg bg-[#f1ecfc] dark:bg-[#332652] text-[#724bb7] dark:text-[#bfa6f5] border border-[#d6c8f5] dark:border-[#4b3878] flex items-center justify-center shrink-0 font-black text-[10px]"
                                               >
                                                 AI
@@ -2211,12 +2213,12 @@ export const Screen3List: React.FC = () => {
                                           {bucket.isAiExtracted ? (
                                             <div
                                               onClick={(e) => {
-                                                if (bucket.receipt?.imageUrl) {
+                                                if (isNativeApp && bucket.receipt?.imageUrl) {
                                                   e.stopPropagation();
                                                   setSelectedReceipt(bucket.receipt);
                                                 }
                                               }}
-                                              title={bucket.receipt?.imageUrl ? 'AI 추출 영수증 (클릭 시 원본 이미지)' : 'AI 추출 영수증'}
+                                              title={isNativeApp && bucket.receipt?.imageUrl ? 'AI 추출 영수증 (클릭 시 원본 이미지)' : 'AI 추출 영수증'}
                                               className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 border border-blue-200/70 dark:border-blue-800/60 flex items-center justify-center shrink-0 font-black text-[10px]"
                                             >
                                               AI
@@ -2336,7 +2338,7 @@ export const Screen3List: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {selectedReceiptItemsPopup.allowReceiptEdit && liveReceipt?.imageUrl && (
+                    {isNativeApp && selectedReceiptItemsPopup.allowReceiptEdit && liveReceipt?.imageUrl && (
                       <button
                         type="button"
                         onClick={() => setSelectedReceipt(liveReceipt)}
@@ -2542,8 +2544,8 @@ export const Screen3List: React.FC = () => {
         );
       })()}
 
-      {/* Modal: View Receipt Image */}
-      {selectedReceipt && (
+      {/* Modal: View Receipt Image (네이티브 앱 전용) */}
+      {isNativeApp && selectedReceipt && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain">
           <div className="bg-white dark:bg-gray-800 rounded-3xl w-full max-w-sm max-h-[90vh] overflow-hidden shadow-2xl border border-gray-100 dark:border-gray-700 flex flex-col">
             <div

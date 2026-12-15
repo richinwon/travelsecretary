@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
 import type { Receipt, ProductItem, ExchangeRates } from '../types';
 import { 
   loadFirebaseReceipts, 
@@ -406,11 +407,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const now = Date.now();
         if (remoteReceipts && remoteReceipts.length > 0) {
           setReceipts(prev => {
-            const remoteIds = new Set(remoteReceipts.map(r => r.id));
+            const isNative = Capacitor.isNativePlatform();
+            // 네이티브 앱에서는 서버에 이미지를 저장하지 않으므로 로컬에 보관된 imageUrl을 병합 시 유지
+            const localImageMap = new Map<string, string>();
+            if (isNative) {
+              prev.forEach(r => {
+                if (r.id && r.imageUrl) localImageMap.set(r.id, r.imageUrl);
+              });
+            }
+            const mergedRemote = remoteReceipts.map(r => {
+              if (isNative) {
+                const localImg = localImageMap.get(r.id);
+                return localImg ? { ...r, imageUrl: localImg } : r;
+              }
+              const { imageUrl: _ignored, ...rest } = r;
+              return rest;
+            });
+            const remoteIds = new Set(mergedRemote.map(r => r.id));
             const unsyncedLocal = prev.filter(
               r => !remoteIds.has(r.id) && r.id !== 'sample-receipt-1' && !isReceiptExpired(r, now)
             );
-            const combined = [...unsyncedLocal, ...remoteReceipts];
+            const combined = [...unsyncedLocal, ...mergedRemote];
             const { activeReceipts, expiredReceipts, expiredFolderNames, updatedFolderCreatedAt } =
               filterExpiredFolders(combined, now, loadLocalFolderCreatedAt());
 

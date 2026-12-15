@@ -4,7 +4,8 @@ import {
   setDoc, 
   getDocs, 
   deleteDoc, 
-  getDoc 
+  getDoc,
+  Timestamp
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
 import type { Receipt, UserCredential } from '../types';
@@ -250,7 +251,7 @@ export async function loadFirebaseReceipts(username: string): Promise<Receipt[]>
   }
 }
 
-// 4. 단일 영수증 저장/수정 (undefined 필드 제거, 30일 보관 만료일 설정 및 1MB 문서 한도 초과 방지)
+// 4. 단일 영수증 저장/수정 (undefined 필드 제거, 서버에는 이미지 제외 데이터만 저장, Firestore TTL용 Timestamp 설정)
 export async function saveFirebaseReceipt(username: string, receipt: Receipt): Promise<boolean> {
   if (!isFirebaseConfigured || !db || !username) return false;
   try {
@@ -265,11 +266,11 @@ export async function saveFirebaseReceipt(username: string, receipt: Receipt): P
       ...receipt,
       createdAt,
       expiresAt,
-      expireAt: new Date(expiresAt).toISOString(), // Firestore TTL 정책 호환용 (최초 저장일 기준 30일)
     }));
-    if (sanitized.imageUrl && sanitized.imageUrl.length > 700000) {
-      delete sanitized.imageUrl;
-    }
+    // 서버 저장 용량 및 전송량 최적화를 위해 영수증 이미지는 서버에 저장하지 않고 텍스트/품목 데이터만 저장
+    delete sanitized.imageUrl;
+    // Firestore TTL 정책 자동 삭제가 정상 동작하도록 반드시 Firestore Timestamp 타입으로 저장 (최초 저장일 기준 30일)
+    sanitized.expireAt = Timestamp.fromMillis(expiresAt);
     await setDoc(receiptDocRef, sanitized, { merge: true });
     return true;
   } catch (err) {
